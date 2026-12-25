@@ -1,0 +1,44 @@
+# Danh sách nguồn tin mặc định cho Tech News Aggregator (4 chủ đề: Android, Data, AI, Web)
+
+devto:
+  enabled: true
+  tags:
+    - android
+    - dataengineering
+    - ai
+    - webdev
+  per_page: 20
+  top_days: 7
+
+hackernews:
+  enabled: true
+  lookback_hours: 48
+  hits_per_page: 50
+  min_points: 10
+
+reddit:
+  enabled: false
+  sort: hot
+  time_filter: day
+  limit: 25
+  subreddits:
+    - androiddev
+    - dataengineering
+    - MachineLearning
+    - webdev
+
+rss:
+  enabled: true
+  feeds:
+    - name: Android Developers Blog
+      url: https://android-developers.googleblog.com/feeds/posts/default?alt=rss
+      default_tag: android
+    - name: TechCrunch AI
+      url: https://techcrunch.com/category/artificial-intelligence/feed/
+      default_tag: ai
+    - name: web.dev
+      url: https://web.dev/feed.xml
+      default_tag: web
+    - name: Hacker News Frontpage RSS
+      url: https://hnrss.org/frontpage
+      default_tag: tech
