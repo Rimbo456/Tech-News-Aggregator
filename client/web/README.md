@@ -1,36 +1,97 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Tech News Aggregator — Web Client
 
-## Getting Started
+Giao diện web xem tin công nghệ tổng hợp (Dev.to, Hacker News, Reddit, RSS) — đã lọc trùng lặp, gom cụm chủ đề, phân loại Android / Data / AI / Web.
 
-First, run the development server:
+**Trạng thái hiện tại:** chạy với **mock data** — dùng được độc lập, KHÔNG cần backend, PostgreSQL hay ChromaDB.
+
+## Tech stack
+
+- Next.js 16.5 (App Router + Turbopack) · React 19.3 · TypeScript
+- Tailwind CSS v4 · shadcn/ui (preset `base-nova`, Base UI)
+- React Compiler (tự memoization) · Cache Components / PPR
+- Dark mode: `next-themes` (nút chuyển system → light → dark trên header)
+
+## Yêu cầu
+
+- **Node.js >= 20.9** — kiểm tra `node --version`; khuyên dùng LTS 22 hoặc 24 (`nvm install 22 && nvm use 22`)
+- npm >= 10
+
+## Bắt đầu nhanh
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+cd client/web
+npm ci                            # LUÔN dùng npm ci, không dùng npm install (xem lưu ý bên dưới)
+npm run dev                       # → http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Không cần tạo `.env` — mock mode là mặc định.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+> **Vì sao `npm ci`?** Lockfile (`package-lock.json`) đã commit — `npm ci` cài đúng từng version
+> đã test, mọi người trên máy nhau ra y hệt nhau. Chỉ dùng `npm install` khi thêm/sửa dependency,
+> và nhớ commit kèm `package-lock.json` thay đổi.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Các trang có sẵn
 
-## Learn More
+| Route | Nội dung |
+|---|---|
+| `/` | Feed: tabs lọc chủ đề, card bài viết, skeleton loading |
+| `/article/[id]` | Chi tiết + block "Tóm tắt AI" (chỗ chờ) + "Cùng chủ đề từ N nguồn" |
+| `/search` | Tìm kiếm URL-driven (`?q=&category=`) — initial / results / no-results |
+| URL lạ | Trang 404 custom (`not-found.tsx`) |
+| Lỗi render | Error boundary (`error.tsx`) — nút Thử lại / Về trang chủ |
 
-To learn more about Next.js, take a look at the following resources:
+## Lệnh
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Lệnh | Tác dụng |
+|---|---|
+| `npm run dev` | Dev server, port 3000 (bận port: `npx next dev -p 3001`) |
+| `npm run build` | Build production — **phải xanh trước khi merge/PR** |
+| `npm run start` | Chạy bản build production |
+| `npm run lint` | ESLint (phải sạch) |
+| `npx shadcn@latest add <tên>` | Thêm component shadcn (button, card, dialog...) |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+Mẹo:
+- Test trên **điện thoại thật**: `npx next dev -H 0.0.0.0` → mở `http://<IP-máy-bạn>:3000` (cùng Wi-Fi)
+- Filter/phân trang sau này để trên URL (`?q=&category=&page=`), đừng để client state — dễ nối backend
 
-## Deploy on Vercel
+## Nối backend thật (khi xong)
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+1. Tạo file `client/web/.env.local`:
+   ```
+   NEXT_PUBLIC_API_URL=http://localhost:<port-backend>
+   ```
+   ⚠️ **Đừng dùng port 8000** — ChromaDB của docker-compose đang chiếm.
+2. **Restart dev server** — biến `NEXT_PUBLIC_*` được thay thẳng vào bundle lúc build, đổi `.env` mà không restart = không có tác dụng.
+3. Thêm `'use cache'` + `cacheLife(...)` cho các hàm service khi đã có fetch thật (chú thích sẵn trong `src/services/*.ts`).
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Toàn bộ việc chuyển mock ↔ API thật nằm trong `src/services/` (cờ `USE_MOCK_API` trong `api-client.ts`) — **không phải sửa code trang nào cả**.
+
+## Cấu trúc thư mục
+
+```
+src/
+├── app/                     # App Router
+│   ├── page.tsx             # Feed (trang chủ)
+│   ├── article/[id]/        # Chi tiết bài viết
+│   ├── search/              # Tìm kiếm
+│   ├── error.tsx            # Error boundary toàn cục
+│   ├── not-found.tsx        # 404
+│   └── layout.tsx           # Root layout (Header/Footer/ThemeProvider)
+├── components/
+│   ├── article/             # ArticleCard, FeedView, ArticleDetail, skeletons
+│   ├── search/              # SearchForm, SearchResults, SearchSkeleton
+│   ├── layout/              # Header, Footer, ThemeToggle
+│   └── ui/                  # shadcn components (đừng sửa tay trừ khi thật sự cần)
+├── services/                # api-client + mock-data + feed/article/search service
+├── types/article.ts         # Article / TopicCluster — khớp schema DB phía backend
+└── lib/                     # cn (shadcn), format (timeAgo, formatNumber)
+```
+
+## Lưu ý cho người contribution
+
+1. **Cache Components / PPR**: mọi truy cập dữ liệu động (`params`, `searchParams`, `fetch`) **bắt buộc nằm trong `<Suspense>`** — nếu không `next build` sẽ fail (blocking prerender). Xem mẫu ở cả 3 trang hiện có.
+2. **Đừng đặt tên breakpoint `xs:`** — Tailwind default không có `xs`, class sẽ chết im lặng.
+3. **Button của Base UI**: render thành `<a>` phải thêm `nativeButton={false}` (xem `ArticleDetail.tsx`). Tutorial shadcn cũ dùng `asChild` — **không áp dụng** cho codebase này.
+4. **Types**: `src/types/article.ts` phải khớp contract backend (`docs/api-spec.yaml` — sẽ viết khi chốt contract).
+5. Trước khi push: `npm run build && npm run lint` phải xanh.
+6. `.env*`, `.next`, `node_modules` đã được ignore sẵn bởi `.gitignore` của app — vẫn nên kiểm tra `git status` trước khi commit.
