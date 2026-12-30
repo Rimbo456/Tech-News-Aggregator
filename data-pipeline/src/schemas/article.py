@@ -27,8 +27,6 @@ class ArticleCategory(StrEnum):
 
 class ProcessingStatus(StrEnum):
     RAW = "raw"
-    CLEANED = "cleaned"
-    EMBEDDED = "embedded"
     PROCESSED = "processed"
     FAILED = "failed"
 

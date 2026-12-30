@@ -55,13 +55,11 @@ def process_pending_articles(
     statuses = (
         [
             ProcessingStatus.RAW,
-            ProcessingStatus.CLEANED,
-            ProcessingStatus.EMBEDDED,
             ProcessingStatus.PROCESSED,
             ProcessingStatus.FAILED,
         ]
         if reprocess
-        else [ProcessingStatus.RAW, ProcessingStatus.CLEANED, ProcessingStatus.EMBEDDED]
+        else [ProcessingStatus.RAW]
     )
 
     rows = db_client.get_articles_for_processing(statuses, limit=limit)

@@ -11,6 +11,7 @@ from src.schemas.article import (
     PipelineRunRecord,
     PipelineRunStatus,
     ProcessedArticle,
+    ProcessingStatus,
     RawArticle,
     SourceType,
 )
@@ -101,6 +102,13 @@ class TestArticleSchemas:
                 url="https://news.ycombinator.com/item?id=124",
                 category_confidence=1.5,
             )
+
+    def test_processing_status_keeps_only_active_states(self) -> None:
+        assert [status.value for status in ProcessingStatus] == [
+            "raw",
+            "processed",
+            "failed",
+        ]
 
 
 class TestChromaVectorClient:

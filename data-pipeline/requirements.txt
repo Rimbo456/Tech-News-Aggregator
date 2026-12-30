@@ -1,14 +1,27 @@
-feedparser
-psycopg[binary]
-python-dotenv
-pydantic>=2.7
-pydantic-settings>=2.2
+# Ingestion (RSS & HTTP APIs)
+feedparser>=6.0
 httpx>=0.27
 tenacity>=8.2
 PyYAML>=6.0
+
+# Configuration & Validation
+python-dotenv>=1.0
+pydantic>=2.7
+pydantic-settings>=2.2
+
+# Storage (PostgreSQL & ChromaDB)
+psycopg[binary]>=3.1
+chromadb>=1.5,<2.0
+
+# Cleaning, Embeddings & Deduplication
 beautifulsoup4>=4.12
 numpy>=1.26
-chromadb>=1.5,<2.0
-tokenizers<1.0
-pytest
-ruff
+onnxruntime>=1.17
+# Ghim tokenizers <1.0 để tương thích mặc định với chromadb 1.5.x
+tokenizers>=0.19,<1.0
+# Tùy chọn: cài thêm nếu muốn dùng model embedding khác (vd: đa ngữ cho tiếng Việt)
+# sentence-transformers>=3.0
+
+# Testing & Linting
+pytest>=8.0
+ruff>=0.6

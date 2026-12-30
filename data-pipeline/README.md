@@ -6,7 +6,6 @@ Module thu thập, làm sạch, embedding, lọc trùng lặp, phân cụm chủ
 
 ```text
 data-pipeline/
-├── .env.example
 ├── pytest.ini
 ├── requirements.txt
 ├── sql/
@@ -28,9 +27,15 @@ data-pipeline/
     └── test_processors.py
 ```
 
+Xem chi tiết thiết kế bảng, indexes, triggers và metadata ChromaDB tại [docs/database-schema.md](../docs/database-schema.md).
+
 ## Thiết lập & Chạy nhanh
 
-1. Tạo file `.env` từ `.env.example` (ở root cho `docker-compose.yml`, và tùy chọn `data-pipeline/.env`).
+1. Tạo file `.env` (ở root cho `docker-compose.yml`, và tùy chọn `data-pipeline/.env`) với các biến:
+   - PostgreSQL: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`
+   - ChromaDB: `CHROMA_HOST`, `CHROMA_PORT`, `CHROMA_SSL`, `CHROMA_COLLECTION`, `CHROMA_IMAGE_TAG`
+   - NLP: `EMBEDDING_MODEL`, `DEDUP_SIMILARITY_THRESHOLD`, `CLUSTER_SIMILARITY_THRESHOLD`
+   - API keys (tùy chọn): `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT`, `LLM_PROVIDER`, `GEMINI_API_KEY`, `OPENAI_API_KEY`
 2. Cài thư viện:
    ```powershell
    pip install -r data-pipeline/requirements.txt

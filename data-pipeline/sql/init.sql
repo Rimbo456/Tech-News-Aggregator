@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS articles (
 
     -- Trạng thái pipeline
     processing_status   TEXT NOT NULL DEFAULT 'raw'
-                        CHECK (processing_status IN ('raw', 'cleaned', 'embedded', 'processed', 'failed'))
+                        CHECK (processing_status IN ('raw', 'processed', 'failed'))
 );
 
 -- Migration nhẹ nếu bảng articles cũ đã tồn tại từ prototype ingest_rss.py
@@ -131,11 +131,15 @@ BEGIN
             ADD CONSTRAINT chk_articles_category_confidence
             CHECK (category_confidence IS NULL OR (category_confidence >= 0.0 AND category_confidence <= 1.0));
     END IF;
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'chk_articles_processing_status') THEN
-        ALTER TABLE articles
-            ADD CONSTRAINT chk_articles_processing_status
-            CHECK (processing_status IN ('raw', 'cleaned', 'embedded', 'processed', 'failed'));
-    END IF;
+    -- Đảm bảo processing_status chỉ dùng 3 trạng thái: raw, processed, failed
+    UPDATE articles
+    SET processing_status = 'raw'
+    WHERE processing_status NOT IN ('raw', 'processed', 'failed');
+
+    ALTER TABLE articles DROP CONSTRAINT IF EXISTS chk_articles_processing_status;
+    ALTER TABLE articles
+        ADD CONSTRAINT chk_articles_processing_status
+        CHECK (processing_status IN ('raw', 'processed', 'failed'));
 END $$;
 
 -- 3. Snapshot metric tương tác theo thời gian (tính velocity & trend chart)
