@@ -93,119 +93,187 @@ data-pipeline/
 
 ---
 
-## 3. Chi Tiết Module `backend/` (FastAPI / Node.js - NestJS)
+## 3. Chi Tiết Module `backend/` (FastAPI — Python)
 
-### 3.1. Phiên bản FastAPI (Python)
+REST API **read-only**, phục vụ dữ liệu bài viết từ PostgreSQL + ChromaDB dùng chung cho Web & Mobile. Backend **không** chứa background job (đó là domain của data-pipeline) và **không** sở hữu `docker-compose.yml` riêng (compose ở root repo là hạ tầng chung của cả team).
+
+Mục này chia **hai cây thư mục**:
+
+- **3.1 — MVP**: dạng đang xây ngay hôm nay (psycopg3 thuần, không ORM, không Alembic).
+- **3.2 — Final**: dạng đích khi backend bắt đầu GHI dữ liệu (auth, bookmarks → SQLAlchemy + Alembic).
+- **3.5 — lộ trình chuyển A → B**: khi nào và những file nào thay đổi.
+
+### 3.1. Cây MVP
 
 ```
 backend/
-├── Dockerfile
-├── requirements.txt
-├── .env.example
-├── alembic.ini                     # Cấu hình migration DB
+├── .env.example                # POSTGRES_*, CHROMA_* — cp thành .env là chạy
+├── .gitignore                  # .venv/, __pycache__/, .env — độc lập với root gitignore
+├── README.md                   # quickstart module: venv, cài deps, uvicorn :8001, lệnh test/lint
+├── Dockerfile                  # stage cuối khi cần deploy
+├── pyproject.toml              # MỘT chỗ duy nhất cho [tool.ruff] + [tool.pytest.ini_options]
+├── requirements.txt            # runtime: fastapi, uvicorn[standard], psycopg[binary], pydantic-settings
+├── requirements-dev.txt        # pytest, ruff, httpx — tách riêng khỏi runtime
 │
 ├── src/
 │   ├── __init__.py
-│   ├── config.py                   # Cấu hình app, load .env
-│   ├── dependencies.py             # Dependency Injection (get_db, get_current_user...)
+│   ├── main.py                 # create_app() factory: lifespan, CORS, mount v1_router, exception handlers
+│   ├── config.py               # Settings(BaseSettings): POSTGRES_*, CHROMA_* — get_settings() lru_cache
+│   ├── dependencies.py         # get_db() — điểm vào DI; sau này get_current_user cắm vào đây
 │   │
-│   ├── api/                        # REST API Endpoints
+│   ├── api/                    # TẦNG 1 — HTTP thuần: parse request, gọi service, trả response
 │   │   ├── __init__.py
-│   │   ├── v1/
-│   │   │   ├── __init__.py
-│   │   │   ├── router.py           # Gộp toàn bộ router v1
-│   │   │   ├── feed.py             # Endpoint /feed - danh sách bài viết
-│   │   │   ├── search.py           # Endpoint /search - tìm kiếm (full-text/semantic)
-│   │   │   ├── bookmarks.py        # Endpoint /bookmarks - lưu bài yêu thích
-│   │   │   └── auth.py             # Endpoint /auth - đăng nhập/đăng ký
+│   │   └── v1/                 # versioning API từ ngày đầu
+│   │       ├── __init__.py
+│   │       ├── router.py       # v1_router = APIRouter(); include lần lượt từng endpoint module
+│   │       └── endpoints/          # Định tuyến & điều phối request/response
+│   │           ├── health.py       # GET /health — PG (SELECT 1) + ChromaDB (heartbeat)
+│   │           ├── feed.py         # GET /feed?category=&limit=&offset= — chỉ bài processed, không trùng
+│   │           ├── articles.py     # GET /articles/{id} — 404 qua NotFoundException
+│   │           ├── search.py       # GET /search?q=&category=&limit= — full-text PG (semantic thêm sau)
+│   │           └── clusters.py     # GET /clusters/{id} + GET /clusters/{id}/articles
 │   │
-│   ├── db/                         # Database models & migrations
+│   ├── services/               # TẦNG 2 — nghiệp vụ: KHÔNG SQL, không biết HTTP → test được bằng mock repo
 │   │   ├── __init__.py
-│   │   ├── base.py                 # Base class cho SQLAlchemy models
-│   │   ├── session.py              # Khởi tạo DB session/connection pool
-│   │   ├── models/
-│   │   │   ├── article.py
-│   │   │   ├── user.py
-│   │   │   └── bookmark.py
-│   │   └── migrations/             # Alembic migration scripts
-│   │       └── versions/
+│   │   ├── feed.py             # quy tắc lọc (is_duplicate=FALSE, status=processed), sắp xếp
+│   │   ├── article.py          # get bài viết + gộp related cùng cluster
+│   │   ├── search.py           # build truy vấn full-text; điểm nối ChromaDB semantic sau này
+│   │   └── cluster.py          # cluster + bài trong cụm (phục vụ "cùng chủ đề" của web)
 │   │
-│   ├── services/                   # Logic xử lý nghiệp vụ (tách khỏi API layer)
+│   ├── db/                     # TẦNG 3 — duy nhất được chạm SQL (psycopg3, không ORM ở MVP)
 │   │   ├── __init__.py
-│   │   ├── feed_service.py
-│   │   ├── search_service.py       # Gọi Vector DB để search ngữ nghĩa
-│   │   ├── bookmark_service.py
-│   │   └── auth_service.py         # JWT, hash password
+│   │   └── connection.py       # connect()/context manager psycopg3; pool khi cần
+│   │   
+│   ├── repositories/       # nơi DUY NHẤT viết SQL — tách folder riêng cho rõ vai trò
+│   │   ├── __init__.py
+│   │   ├── article.py      # SQL bảng articles (+ snapshots khi job hot_score được làm)
+│   │   └── cluster.py      # SQL bảng topic_clusters
 │   │
-│   ├── schemas/                    # Pydantic request/response models
-│   │   ├── article.py
-│   │   ├── user.py
-│   │   └── bookmark.py
+│   ├── schemas/                # CONTRACTS — Pydantic models = response_model MỌI endpoint
+│   │   ├── __init__.py
+│   │   ├── common.py           # HealthOut, meta phân trang
+│   │   └── article.py          # ArticleOut, ArticleDetailOut, ClusterOut — khớp types/article.ts của web
 │   │
-│   └── core/
-│       ├── security.py             # JWT, OAuth2, password hashing
-│       └── exceptions.py           # Custom exception handlers
+│   └── core/                   # cross-cutting
+│       ├── __init__.py
+│       ├── exceptions.py       # NotFoundException... + handler trả lỗi JSON đồng nhất
+│       └── logging.py          # log chuẩn hóa (format, level theo env)
 │
-├── main.py                         # Khởi tạo FastAPI app, mount router
+├── scripts/
+│   ├── export_openapi.py       # /openapi.json → docs/api-spec.yaml (contract chính thức)
+│   └── seed_data.py            # INSERT bài viết mẫu — dev backend không cần chờ pipeline
+│
 └── tests/
-    ├── test_feed.py
-    ├── test_search.py
-    └── test_auth.py
+    ├── conftest.py             # fixtures: TestClient, DB test/skip-if-no-db
+    ├── api/
+    │   ├── test_health.py
+    │   ├── test_feed.py
+    │   ├── test_articles.py
+    │   ├── test_search.py
+    │   └── test_clusters.py
+    └── services/
+        └── test_feed_service.py  # logic lọc/sắp xếp test không cần DB thật
 ```
 
-### 3.2. Phiên bản NestJS (Node.js) — nếu chọn thay thế
+### 3.2. Cây Final (đích đến khi backend bắt đầu GHI: auth, bookmarks)
+
+Ký hiệu: 🎯 = file MỚI được thêm · ✏️ = file có THAY ĐỔI nội dung · còn lại **giữ nguyên như MVP, không dời chỗ**.
 
 ```
 backend/
-├── Dockerfile
-├── package.json
-├── tsconfig.json
-├── .env.example
+├── alembic.ini                 # 🎯 khi backend tự quản schema thay đổi (migration có version)
+├── alembic/                 # 🎯 lịch sử change có đánh số — upgrade/downgrade được
+│   ├── env.py
+│   └── versions/
 │
 ├── src/
-│   ├── main.ts                     # Entrypoint bootstrap NestJS app
-│   ├── app.module.ts
+│   ├── main.py                 # ✏️ mount thêm router auth, bookmarks
+│   ├── dependencies.py         # ✏️ thêm get_current_user()
 │   │
-│   ├── api/                        # Modules theo tính năng (mỗi module = 1 domain)
-│   │   ├── feed/
-│   │   │   ├── feed.controller.ts
-│   │   │   ├── feed.module.ts
-│   │   │   └── feed.service.ts
-│   │   ├── search/
-│   │   │   ├── search.controller.ts
-│   │   │   └── search.service.ts
-│   │   ├── bookmarks/
-│   │   │   ├── bookmarks.controller.ts
-│   │   │   └── bookmarks.service.ts
-│   │   └── auth/
-│   │       ├── auth.controller.ts
-│   │       ├── auth.service.ts
-│   │       └── strategies/
-│   │           └── jwt.strategy.ts
+│   ├── api/v1/
+│   │   ├── router.py 
+│   │   └── endpoints/
+│   │       ├── (5 module MVP)      #   giữ nguyên
+│   │       ├── auth.py             # 🎯 register/login/refresh token
+│   │       └── bookmarks.py        # 🎯 lưu/bỏ lưu bài viết
 │   │
-│   ├── db/                         # Entity & migration (TypeORM/Prisma)
-│   │   ├── entities/
-│   │   │   ├── article.entity.ts
-│   │   │   ├── user.entity.ts
-│   │   │   └── bookmark.entity.ts
-│   │   └── migrations/
+│   ├── services/
+│   │   ├── (4 service MVP)     #   giữ nguyên
+│   │   ├── auth.py             # 🎯 nghiệp vụ xác thực
+│   │   └── bookmark.py         # 🎯 nghiệp vụ bookmark
 │   │
-│   ├── common/
-│   │   ├── guards/                 # AuthGuard, RolesGuard
-│   │   ├── interceptors/
-│   │   ├── filters/                 # Exception filters
-│   │   └── dto/                    # Data Transfer Objects (validate input)
+│   ├── db/
+│   │   ├── base.py             # 🎯 DeclarativeBase — lớp cha cho các model ORM
+│   │   └── session.py          # 🎯 engine + SessionLocal + get_db() — THAY connection.py
+│   │   
+│   ├── models/             # 🎯 class Python mirror bảng (SQLAlchemy ORM)
+│   │   ├── article.py
+│   │   ├── user.py         # 🎯
+│   │   └── bookmark.py     # 🎯
+│   │   
+│   ├── repositories/
+│   │   ├── article.py      # ✏️ conn → session; SQL phức tạp giữ lại được (text())
+│   │   ├── cluster.py      # ✏️ như trên
+│   │   ├── user.py         # 🎯
+│   │   └── bookmark.py     # 🎯
 │   │
-│   └── config/
-│       └── configuration.ts
+│   ├── schemas/
+│   │   ├── (common, article)   #   giữ nguyên
+│   │   ├── user.py             # 🎯
+│   │   └── bookmark.py         # 🎯
+│   │
+│   └── core/
+│       ├── (exceptions, logging) # giữ nguyên
+│       └── security.py         # 🎯 JWT, hash mật khẩu, OAuth2
 │
-└── test/
-    ├── feed.e2e-spec.ts
-    └── auth.e2e-spec.ts
+└── tests/
+    ├── (test MVP)              #   giữ nguyên
+    ├── api/test_auth.py        # 🎯
+    ├── api/test_bookmarks.py   # 🎯
+    └── services/test_auth_service.py # 🎯
 ```
 
----
+### 3.3. Luồng phụ thuộc một chiều (không chéo tầng — giống cả MVP lẫn Final)
 
+```
+HTTP → api/v1/ → services/ → db/repositories/ → PostgreSQL
+         ↕            ↕
+      schemas/  (hợp đồng — dùng xuyên suốt, là nguồn sinh OpenAPI)
+```
+
+### 3.4. Nguyên tắc thiết kế
+
+1. **Không code chết**: cây MVP chỉ chứa file phục vụ 6 endpoint web thực sự gọi (`/health`, `/feed`, `/articles/{id}`, `/search`, `/clusters/{id}`, `/clusters/{id}/articles`). File của tính năng chưa tồn tại KHÔNG nằm trong cây — chúng nằm ở bảng slot 3.6.
+2. **Không đụng hạ tầng của ai**: hạ tầng = `docker-compose.yml` ở root repo (PostgreSQL + ChromaDB dùng chung); backend không có compose riêng.
+3. **`response_model` cho mọi endpoint** → `/openapi.json` sạch → export qua `scripts/export_openapi.py` thành `docs/api-spec.yaml` → sinh TypeScript types cho web (thay bản viết tay).
+4. **Chạy port 8001** — port 8000 đã thuộc ChromaDB trong docker-compose.
+5. **Sở hữu schema đi theo người ghi**: hiện pipeline ghi → schema thuộc `data-pipeline/sql/init.sql`; backend chỉ đọc. Khi backend bắt đầu ghi (bảng users/bookmarks) → quyền sở hữu chuyển sang Alembic (mục 3.5).
+6. **Mở rộng bằng cách THÊM file, không DỜI file**: mọi tính năng mới rơi vào thư mục có sẵn (xem 3.2 — zero file dời chỗ).
+
+### 3.5. Lộ trình chuyển MVP → Final (psycopg3 → SQLAlchemy + Alembic)
+
+**Điều kiện kích hoạt**: backend bắt đầu GHI dữ liệu qua API (tính năng auth/bookmarks được duyệt). Trước đó: KHÔNG làm — ORM/Alembic lúc read-only là overhead thuần.
+
+| Bước | Việc | Chi tiết |
+|---|---|---|
+| 1 | Baseline schema hiện có | `alembic stamp head` — DB đang chạy (do `init.sql` dựng) trở thành version 0 của Alembic, không mất dữ liệu |
+| 2 | Thêm `base.py` + `models/` | Class ORM cho các bảng backend sở hữu (users, bookmarks); bảng articles/cluster giữ model nếu cần đọc bằng ORM |
+| 3 | `session.py` thay `connection.py` | engine + SessionLocal; `dependencies.get_db()` yield Session. `connection.py` giải nghệ |
+| 4 | Sửa `repositories/` | tham số `conn` → `session`; **query SQL phức tạp giữ nguyên được** dưới dạng `text()` (feed dùng partial index, JSONB, ARRAY — ORM không phải thay mọi thứ) |
+| 5 | Chuyển quyền sở hữu schema | `init.sql` dừng quản DDL (chỉ còn là tài liệu tham khảo); mọi thay đổi bảng đi qua `alembic revision --autogenerate` + `upgrade`. Pipeline vẫn GHI dữ liệu nhưng không sửa cấu trúc |
+
+> Ghi chú: Final **không bắt buộc bỏ hết SQL thô** — hybrid ORM + `text()` là điểm đến thực tế của đa số dự án FastAPI production.
+
+### 3.6. Slot mở rộng (không cần refactor)
+
+| Tính năng tương lai | Cắm vào đâu |
+|---|---|
+| Auth (JWT) | `core/security.py` + `api/v1/auth.py` + `services/auth.py` + `dependencies.get_current_user` + `schemas/user.py` (chi tiết ở cây 3.2) |
+| Bookmarks (+ bảng users) | `api/v1/bookmarks.py` + `services/bookmark.py` + `db/repositories/bookmark.py` + `schemas/bookmark.py` — kèm theo, lúc này mới bổ sung Alembic (mục 3.5) |
+| Semantic search ChromaDB | `services/search.py` gọi `chromadb` client (thêm dependency) — không đụng tầng khác |
+| Background jobs | Không thuộc backend — pipeline + orchestrator (Prefect/Airflow) đảm nhận |
+
+---
 ## 4. Chi Tiết Module `web/` (Next.js)
 
 ```
